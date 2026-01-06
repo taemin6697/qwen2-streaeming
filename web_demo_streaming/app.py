@@ -34,9 +34,9 @@ image_transform = None
 oss_reader = None
 
 
-MAX_SEQ_LEN = 32000
+MAX_SEQ_LEN = 1024
 
-DEFAULT_CKPT_PATH = 'Qwen/Qwen2-VL-7B-Instruct'
+DEFAULT_CKPT_PATH = 'Qwen/Qwen2-VL-2B-Instruct'
 
 def compute_seqlen_estimated(tokenizer, json_input, sample_strategy_func):
     total_seq_len, img_seq_len, text_seq_len = 0, 0, 0
@@ -55,7 +55,7 @@ def compute_seqlen_estimated(tokenizer, json_input, sample_strategy_func):
                 height, width = element['height'], element['width']
                 height, width = sample_strategy_func(height, width)
                 resized_height, resized_width = smart_resize(
-                    height, width, max_pixels=14*14*4*5120)  # , min_pixels=14*14*4*512
+                    height, width, factor=28, max_pixels=14*14*4*5120)  # , min_pixels=14*14*4*512
                 seq_len = resized_height * resized_width // 28 // 28 + 2  # add img_bos & img_eos
                 element.update({
                     'resized_height': resized_height,
@@ -72,7 +72,7 @@ def compute_seqlen_estimated(tokenizer, json_input, sample_strategy_func):
                     height, width = element['height'], element['width']
                     height, width = sample_strategy_func(height, width)
                     resized_height, resized_width = smart_resize(
-                        height, width, max_pixels=14*14*4*5120)  # , min_pixels=14*14*4*512
+                        height, width, factor=28, max_pixels=14*14*4*5120)  # , min_pixels=14*14*4*512
                     seq_len = (resized_height * resized_width // 28 // 28) * \
                         (len(element['video'])//2)+2  # add img_bos & img_eos
                     element.update({
@@ -130,7 +130,7 @@ def _get_args():
                         help='Enable flash_attention_2 when loading the model.')
     parser.add_argument('--share',
                         action='store_true',
-                        default=False,
+                        default=True,
                         help='Create a publicly shareable link for the interface.')
     parser.add_argument('--inbrowser',
                         action='store_true',
@@ -363,7 +363,7 @@ class Worker:
         self.update_messages(session_id, role="user", content={
                              "type": "text", "text": text})
 
-        history = history + [(text, None)]
+        history.append({"role": "user", "content": text})
         return history, ""
 
     def add_file(self, history, file, request: gr.Request):
@@ -408,10 +408,11 @@ class Worker:
                 self.update_messages(session_id, role="user", content={
                                      "image": f"file://{savename}"})
 
-        history = history + [((savename,), None)]
+        history.append({"role": "user", "content": gr.FileData(path=savename)})
         return history
 
     def add_image_to_streaming_cache(self, file, width, height, request: gr.Request):
+        print(f"Received streaming frame from session: {request.session_hash}")
         session_id = request.session_hash
         session_state: ChatSessionState = self.get_session_state(session_id)
         timestamp = self.get_timestamp()
@@ -452,6 +453,7 @@ class Worker:
         chatbot_messages = copy.deepcopy(chatbot_messages)
         if chatbot_messages is None:
             chatbot_messages = []
+        chatbot_messages.append({"role": "assistant", "content": ""})
         truncate_count = 0
         while True:
             compiled_messages = copy.deepcopy(messages)
@@ -476,10 +478,7 @@ class Worker:
                         continue
                     self.update_messages(session_id, role="assistant", content={
                                          "type": "text", "text": content})
-                    if not chatbot_messages[-1][-1]:
-                        chatbot_messages[-1][-1] = content
-                    else:
-                        chatbot_messages[-1][-1] += content
+                    chatbot_messages[-1]["content"] += content
                     yield chatbot_messages
                 break
             except openai.BadRequestError as e:
@@ -493,14 +492,21 @@ class Worker:
                 self.message_truncate[session_id] += 1
 
 
-recorder_js = pathlib.Path('recorder.js').read_text()
-main_js = pathlib.Path('main.js').read_text()
-GLOBAL_JS = pathlib.Path('global.js').read_text().replace('let recorder_js = null;', recorder_js).replace(
+recorder_js = pathlib.Path('recorder.js').read_text(encoding='utf-8')
+main_js = pathlib.Path('main.js').read_text(encoding='utf-8')
+raw_js = pathlib.Path('global.js').read_text(encoding='utf-8').replace('let recorder_js = null;', recorder_js).replace(
     'let main_js = null;', main_js)
+# Wrap the JS in an IIFE so it executes immediately
+GLOBAL_JS = f"({raw_js})()"
 
 
 def main():
-    with gr.Blocks(js=GLOBAL_JS) as demo:
+    css = """
+    #gradio_button_camera_stream_submit, #gradio_button_screen_stream_submit {
+        display: none !important;
+    }
+    """
+    with gr.Blocks(css=css) as demo:
         gr.Markdown("""\
 <p align="center"><img src="https://modelscope.oss-cn-beijing.aliyuncs.com/resource/qwen.png" style="height: 80px"/><p>"""
                    )
@@ -516,7 +522,7 @@ def main():
             with gr.Column(scale=1):
                 with gr.Tab("Camera"):
                     image_camera = gr.Image(sources='webcam', label="Camera Preview",
-                                            mirror_webcam=False, elem_id="gradio_image_camera_preview")
+                                            elem_id="gradio_image_camera_preview")
                     with gr.Accordion("Camera Settings", open=False):
                         with gr.Row():
                             camera_frame_interval = gr.Textbox(
@@ -532,7 +538,7 @@ def main():
                         button_camera_snapshot = gr.Button(
                             "Snapshot", elem_id="gradio_button_camera_snapshot")
                         button_camera_stream_submit = gr.Button(
-                            "Snapshot", elem_id="gradio_button_camera_stream_submit", visible=False)
+                            "Snapshot", elem_id="gradio_button_camera_stream_submit", visible=True)
                 with gr.Tab("Screen"):
                     image_screen = gr.Image(
                         sources='webcam', label="Screen Preview", elem_id="gradio_image_screen_preview")
@@ -551,7 +557,7 @@ def main():
                         button_screen_snapshot = gr.Button(
                             "Snapshot", elem_id="gradio_button_screen_snapshot")
                         button_screen_stream_submit = gr.Button(
-                            "Snapshot", elem_id="gradio_button_screen_stream_submit", visible=False)
+                            "Snapshot", elem_id="gradio_button_screen_stream_submit", visible=True)
 
             with gr.Column(scale=2):
                 chatbot = gr.Chatbot([], elem_id="chatofa", height=500)
@@ -596,10 +602,10 @@ def main():
                     js="(p1, p2, p3) => [window.getCameraFrame(), p2, p3]",
                 )
                 button_camera_stream.click(
-                    lambda x: None,
-                    inputs=[button_camera_stream],
+                    fn=None,
+                    inputs=[],
                     outputs=[],
-                    js="(p1, p2) => (window.startCameraStreaming())"
+                    js="() => { if(window.startCameraStreaming) window.startCameraStreaming(); else alert('Script not loaded yet. Please wait a moment.'); }"
                 )
 
                 # Screen
@@ -607,20 +613,20 @@ def main():
                     worker.add_file,
                     inputs=[chatbot, button_screen_snapshot],
                     outputs=[chatbot],
-                    js="(p1, p2) => [p1, window.getScreenshotFrame()]",
+                    js="(p1, p2) => [p1, window.getScreenshotFrame ? window.getScreenshotFrame() : null]",
                 )
                 button_screen_stream_submit.click(
                     worker.add_image_to_streaming_cache,
                     inputs=[button_screen_stream_submit,
                             screen_width, screen_height],
                     outputs=[],
-                    js="(p1, p2, p3) => [window.getScreenshotFrame(), p2, p3]",
+                    js="(p1, p2, p3) => [window.getScreenshotFrame ? window.getScreenshotFrame() : null, p2, p3]",
                 )
                 button_screen_stream.click(
-                    lambda x: None,
-                    inputs=[button_screen_stream],
+                    fn=None,
+                    inputs=[],
                     outputs=[],
-                    js="(p1, p2) => (window.startScreenStreaming())"
+                    js="() => { if(window.startScreenStreaming) window.startScreenStreaming(); else alert('Script not loaded yet. Please wait a moment.'); }"
                 )
         with gr.Row():
             gr.Markdown("""\
@@ -634,6 +640,7 @@ def main():
             inbrowser=args.inbrowser,
             server_port=args.server_port,
             server_name=args.server_name,
+            js=GLOBAL_JS
         )
 
 

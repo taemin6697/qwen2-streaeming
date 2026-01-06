@@ -1,103 +1,62 @@
 // Setup if needed and start recording.
 async () => {
-    screenButton = document.getElementById('gradio_image_screen_preview'); //.querySelector('button');
-    //eventListers = window.getEventListeners(screenButton);
-    //screenButton.removeEventListener('click', eventListers['click'][0].listener, eventListers['click'][0].useCapture)
-    // If window.getScreenshotFrameDoes not exist:
-    if (!window.getScreenshotFrame) {
-        // Define the function
-        window.getScreenshotFrame = () => {
-            // Get the video element
-            var video = document.getElementById('gradio_image_screen_preview').querySelector('video');
-            // Get the canvas element
-            var canvas = document.getElementsByTagName('canvas')[0];
-            // Get the canvas context
-            var ctx = canvas.getContext('2d');
-            // Set the canvas size to match the video size
+    console.log("Qwen2-VL Streaming Script Loading...");
+
+    const findElement = (selector) => {
+        const el = document.querySelector(selector);
+        if (!el) console.warn(`Element with selector "${selector}" not found.`);
+        return el;
+    };
+
+    window.getCameraFrame = () => {
+        try {
+            const video = document.querySelector('#gradio_image_camera_preview video');
+            if (!video || video.videoWidth === 0) return null;
+            const canvas = document.createElement('canvas');
             canvas.width = video.videoWidth;
             canvas.height = video.videoHeight;
-            // Draw the current frame on the canvas
-            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-            return canvas.toDataURL('image/jpeg', 1.0);
-        }
-    }
+            canvas.getContext('2d').drawImage(video, 0, 0);
+            return canvas.toDataURL('image/jpeg', 0.8);
+        } catch (e) { return null; }
+    };
 
-    if (!window.getCameraFrame) {
-        // Define the function
-        window.getCameraFrame = () => {
-            // Get the video element
-            var video = document.getElementById('gradio_image_camera_preview').querySelector('video');
-            // Get the canvas element
-            var canvas = document.getElementsByTagName('canvas')[0];
-            // Get the canvas context
-            var ctx = canvas.getContext('2d');
-            // Set the canvas size to match the video size
+    window.getScreenshotFrame = () => {
+        try {
+            const video = document.querySelector('#gradio_image_screen_preview video');
+            if (!video || video.videoWidth === 0) return null;
+            const canvas = document.createElement('canvas');
             canvas.width = video.videoWidth;
             canvas.height = video.videoHeight;
-            // Draw the current frame on the canvas
-            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-            return canvas.toDataURL('image/jpeg', 1.0);
-        }
-    }
+            canvas.getContext('2d').drawImage(video, 0, 0);
+            return canvas.toDataURL('image/jpeg', 0.8);
+        } catch (e) { return null; }
+    };
 
-    if(!window.startCameraStreaming) {
-        window.startCameraStreaming = () => {
-            var intervalString = document.getElementById("gradio_camera_frame_interval").getElementsByTagName('textarea')[0].value;
-            var interval = parseFloat(intervalString) * 1000;
-            console.log("Start camera, interval: " + interval + "")
-            window.cameraIntervalId = setInterval(() => document.getElementById('gradio_button_camera_stream_submit').click(), interval)
-        }
-    }
+    window.startCameraStreaming = () => {
+        console.log("Starting camera streaming...");
+        const intervalInput = document.querySelector('#gradio_camera_frame_interval textarea') || 
+                             document.querySelector('#gradio_camera_frame_interval input');
+        const interval = intervalInput ? parseFloat(intervalInput.value) * 1000 : 1000;
+        
+        if (window.cameraIntervalId) clearInterval(window.cameraIntervalId);
+        window.cameraIntervalId = setInterval(() => {
+            const btn = document.querySelector('#gradio_button_camera_stream_submit');
+            if (btn) btn.click();
+        }, interval);
+    };
 
-    if(!window.startScreenStreaming) {
-        window.startScreenStreaming = () => {
-            var intervalString = document.getElementById("gradio_screen_frame_interval").getElementsByTagName('textarea')[0].value;
-            var interval = parseFloat(intervalString) * 1000;
-            console.log("Start screen, interval: " + interval + "")
-            window.screenIntervalId = setInterval(() => document.getElementById('gradio_button_screen_stream_submit').click(), interval)
-        }
-    }
+    window.startScreenStreaming = () => {
+        console.log("Starting screen streaming...");
+        const intervalInput = document.querySelector('#gradio_screen_frame_interval textarea') || 
+                             document.querySelector('#gradio_screen_frame_interval input');
+        const interval = intervalInput ? parseFloat(intervalInput.value) * 1000 : 5000;
+        
+        if (window.screenIntervalId) clearInterval(window.screenIntervalId);
+        window.screenIntervalId = setInterval(() => {
+            const btn = document.querySelector('#gradio_button_screen_stream_submit');
+            if (btn) btn.click();
+        }, interval);
+    };
 
-    if(document.getElementsByTagName('canvas').length <= 0) {
-        var canvasElement = document.createElement('canvas');
-        canvasElement.style.position = 'fixed';
-        canvasElement.style.bottom = '0px';
-        canvasElement.style.right = '0px';
-        canvasElement.style.width = '32px'; // 您可以根据需要调整宽度
-        canvasElement.style.height = '32px'; // 高度自适应，保持宽高比
-        document.body.appendChild(canvasElement);
-    }
-
-    screenButton.addEventListener('click', function (e) {
-        //alert('Hello world! 666')
-
-        // Set up recording functions if not already initialized
-        if (!window.startRecording) {
-            let recorder_js = null;
-            let main_js = null;
-        }
-
-        if (!window.getVideoSnpapshot) {
-            // Synchronous function to get a video snapshot
-            window.getVideoSnpapshot = () => {
-                var canvas = document.getElementsByTagName('canvas')[0];
-                var ctx = canvas.getContext('2d');
-                // window.getComputedStyle(canvas)
-                if(canvas.width != canvas.clientWidth) {
-                    canvas.width = canvas.clientWidth
-                }
-                if(canvas.height != canvas.clientHeight) {
-                    canvas.height = canvas.clientHeight
-                }
-                if(!window.videoPlaying) {
-                    return "Record";
-                }
-                ctx.drawImage(document.getElementById('video_screenshot'), 0, 0, canvas.clientWidth, canvas.clientHeight);
-                console.log(canvas.toDataURL('image/jpeg', 1.0));
-                return canvas.toDataURL('image/jpeg', 1.0);
-            };
-        }
-        e.stopPropagation();
-        window.startRecording();
-    }, true)
+    console.log("Qwen2-VL Streaming Script Loaded.");
 }
